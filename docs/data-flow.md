@@ -51,3 +51,9 @@ kept 730 days and hard-deleted — the same window as `compliance.findings`.
 The retention purge job records its own execution in `audit.events` and fails
 closed, deleting nothing, when that namespace is unavailable — so retention
 enforcement is itself audited.
+
+Targeted erasure (`scripts/memory_erase.py`) holds the same invariant from the
+other direction: the `audit.approvals` row is written **before** the delete and
+the `audit.events` row in the same transaction, so an ad-hoc or data-subject
+deletion is audited too. It refuses to target `audit.*` at all, because erasing
+accountability evidence would destroy the record of the erasure.

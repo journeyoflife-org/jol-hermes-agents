@@ -1,4 +1,4 @@
-"""Tests for scripts/retention_purge.py and scripts/backup_memory.py (M5/M8)."""
+"""Tests for the memory tooling: retention_purge.py, backup_memory.py, memory_erase.py."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ def load_script(name: str):
 
 purge = load_script("retention_purge")
 backup_mod = load_script("backup_memory")
+erase = load_script("memory_erase")
 
 
 # Column contract for the audit namespace, mirroring memory/schema.yaml
@@ -146,3 +147,293 @@ def test_backup_creates_verifiable_copy(store: Path, tmp_path: Path, capsys):
 def test_backup_requires_existing_store(tmp_path: Path):
     with pytest.raises(SystemExit, match="memory store not found"):
         backup_mod.main(["--db", str(tmp_path / "missing.sqlite"), "--dest", str(tmp_path / "out")])
+
+
+# --- scripts/memory_erase.py: ad_hoc_or_dsr_deletion -------------------------
+
+# Column contract for audit.approvals, mirroring memory/schema.yaml.
+APPROVAL_COLUMNS = (
+    "id TEXT, created_at TEXT, source_skill TEXT, run_id TEXT, "
+    "requested_action TEXT, approval_method TEXT, second_factor TEXT, "
+    "approved_by TEXT, decision TEXT"
+)
+
+TASKS_COLUMNS = "id TEXT, created_at TEXT, task_id TEXT, url TEXT, assignee TEXT"
+
+# A valid confirmation + second factor pair per control_definitions.
+ERASE_ARGS = ["--second-factor", "out_of_band", "--approved-by", "operator-1"]
+
+
+def make_erase_store(tmp_path: Path, *, with_approvals: bool = True) -> Path:
+    """A store with erasable, anonymise and audit namespaces side by side."""
+    db = tmp_path / "erase-store.sqlite"
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S")
+    conn = sqlite3.connect(db)
+    conn.execute('CREATE TABLE "ops.reports" (id TEXT, created_at TEXT, digest TEXT)')
+    conn.execute("INSERT INTO \"ops.reports\" VALUES ('r1', ?, 'a')", (now,))
+    conn.execute("INSERT INTO \"ops.reports\" VALUES ('r2', ?, 'b')", (now,))
+    conn.execute(f'CREATE TABLE "bitrix.tasks" ({TASKS_COLUMNS})')
+    conn.execute("INSERT INTO \"bitrix.tasks\" VALUES ('t1', ?, 'T-1', 'u', 'user-42')", (now,))
+    # anonymise -> the tool must refuse this namespace outright.
+    conn.execute('CREATE TABLE "ops.incidents" (id TEXT, created_at TEXT, severity TEXT)')
+    conn.execute("INSERT INTO \"ops.incidents\" VALUES ('i1', ?, 'SEV2')", (now,))
+    conn.execute(f'CREATE TABLE "audit.events" ({AUDIT_COLUMNS})')
+    if with_approvals:
+        conn.execute(f'CREATE TABLE "audit.approvals" ({APPROVAL_COLUMNS})')
+    conn.commit()
+    conn.close()
+    return db
+
+
+def rows(db: Path, table: str) -> list[dict]:
+    conn = sqlite3.connect(db)
+    try:
+        cur = conn.execute(f'SELECT * FROM "{table}"')
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, row, strict=True)) for row in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def test_erase_deletes_only_the_targeted_row(tmp_path: Path):
+    db = make_erase_store(tmp_path)
+    rc = erase.main(
+        [
+            "--db",
+            str(db),
+            "--namespace",
+            "ops.reports",
+            "--column",
+            "id",
+            "--value",
+            "r1",
+            "--run-id",
+            "e1",
+            *ERASE_ARGS,
+        ]
+    )
+    assert rc == 0
+    assert count(db, "ops.reports") == 1
+    survivor = rows(db, "ops.reports")[0]
+    assert survivor["id"] == "r2"  # the untargeted row is untouched
+    assert survivor["digest"] == "b"
+
+
+def test_erase_writes_approval_and_event_evidence(tmp_path: Path):
+    db = make_erase_store(tmp_path)
+    erase.main(
+        [
+            "--db",
+            str(db),
+            "--namespace",
+            "ops.reports",
+            "--column",
+            "id",
+            "--value",
+            "r1",
+            "--run-id",
+            "e2",
+            *ERASE_ARGS,
+        ]
+    )
+    approvals = rows(db, "audit.approvals")
+    assert len(approvals) == 1
+    assert approvals[0]["run_id"] == "e2"
+    assert approvals[0]["second_factor"] == "out_of_band"
+    assert approvals[0]["approved_by"] == "operator-1"
+    assert approvals[0]["decision"] == "approved"
+    events = rows(db, "audit.events")
+    assert len(events) == 1
+    assert events[0]["principal_ref"] == "operator-1"
+    assert events[0]["autonomy_level"] == erase.AUTONOMY_LEVEL == 2
+    assert events[0]["evidence_ref"] == "deletion_class:ad_hoc_or_dsr_deletion"
+    assert events[0]["data_classes_touched"] == "ops.reports:1"
+    assert events[0]["result"] == "deleted 1 row(s)"
+
+
+def test_erase_refuses_audit_namespaces(tmp_path: Path):
+    db = make_erase_store(tmp_path)
+    with pytest.raises(SystemExit, match="REFUSED"):
+        erase.main(
+            [
+                "--db",
+                str(db),
+                "--namespace",
+                "audit.events",
+                "--column",
+                "id",
+                "--value",
+                "x",
+                *ERASE_ARGS,
+            ]
+        )
+    assert count(db, "audit.events") == 0
+    assert count(db, "ops.reports") == 2
+
+
+def test_erase_refuses_anonymise_namespaces(tmp_path: Path):
+    db = make_erase_store(tmp_path)
+    with pytest.raises(SystemExit, match="anonymise"):
+        erase.main(
+            [
+                "--db",
+                str(db),
+                "--namespace",
+                "ops.incidents",
+                "--column",
+                "id",
+                "--value",
+                "i1",
+                *ERASE_ARGS,
+            ]
+        )
+    assert count(db, "ops.incidents") == 1
+
+
+def test_erase_requires_second_factor_and_approver(tmp_path: Path):
+    db = make_erase_store(tmp_path)
+    with pytest.raises(SystemExit, match="REFUSED"):
+        erase.main(
+            ["--db", str(db), "--namespace", "ops.reports", "--column", "id", "--value", "r1"]
+        )
+    assert count(db, "ops.reports") == 2
+
+
+def test_erase_rejects_a_second_factor_that_is_not_allowed(tmp_path: Path):
+    db = make_erase_store(tmp_path)
+    with pytest.raises(SystemExit, match="not one of"):
+        erase.main(
+            [
+                "--db",
+                str(db),
+                "--namespace",
+                "ops.reports",
+                "--column",
+                "id",
+                "--value",
+                "r1",
+                "--second-factor",
+                "another_llm_agreed",
+                "--approved-by",
+                "operator-1",
+            ]
+        )
+    assert count(db, "ops.reports") == 2
+
+
+def test_erase_rejects_an_undeclared_column(tmp_path: Path):
+    db = make_erase_store(tmp_path)
+    with pytest.raises(SystemExit, match="not declared"):
+        erase.main(
+            [
+                "--db",
+                str(db),
+                "--namespace",
+                "ops.reports",
+                "--column",
+                "password",
+                "--value",
+                "x",
+                *ERASE_ARGS,
+            ]
+        )
+    assert count(db, "ops.reports") == 2
+
+
+def test_erase_fails_closed_without_the_approvals_table(tmp_path: Path):
+    db = make_erase_store(tmp_path, with_approvals=False)
+    with pytest.raises(SystemExit, match="ABORTED, nothing deleted"):
+        erase.main(
+            [
+                "--db",
+                str(db),
+                "--namespace",
+                "ops.reports",
+                "--column",
+                "id",
+                "--value",
+                "r1",
+                "--run-id",
+                "e3",
+                *ERASE_ARGS,
+            ]
+        )
+    assert count(db, "ops.reports") == 2  # rolled back, not deleted
+    assert count(db, "audit.events") == 0
+
+
+def test_erase_dry_run_deletes_and_records_nothing(tmp_path: Path, capsys):
+    db = make_erase_store(tmp_path)
+    rc = erase.main(
+        [
+            "--db",
+            str(db),
+            "--namespace",
+            "ops.reports",
+            "--column",
+            "id",
+            "--value",
+            "r1",
+            "--dry-run",
+        ]
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "1 row(s) match" in out
+    assert "dry_run_reviewed" in out
+    assert count(db, "ops.reports") == 2
+    assert count(db, "audit.events") == 0
+    assert count(db, "audit.approvals") == 0
+
+
+def test_erase_still_records_evidence_when_nothing_matched(tmp_path: Path, capsys):
+    db = make_erase_store(tmp_path)
+    erase.main(
+        [
+            "--db",
+            str(db),
+            "--namespace",
+            "ops.reports",
+            "--column",
+            "id",
+            "--value",
+            "does-not-exist",
+            "--run-id",
+            "e4",
+            *ERASE_ARGS,
+        ]
+    )
+    assert "WARNING" in capsys.readouterr().out
+    # A data-subject request must be provably actioned even when nothing is found.
+    assert count(db, "audit.approvals") == 1
+    assert rows(db, "audit.events")[0]["result"] == "deleted 0 row(s)"
+    assert count(db, "ops.reports") == 2
+
+
+def test_erase_all_namespaces_applies_where_the_column_is_declared(tmp_path: Path):
+    db = make_erase_store(tmp_path)
+    rc = erase.main(
+        [
+            "--db",
+            str(db),
+            "--all-namespaces",
+            "--column",
+            "assignee",
+            "--value",
+            "user-42",
+            "--run-id",
+            "e5",
+            *ERASE_ARGS,
+        ]
+    )
+    assert rc == 0
+    assert count(db, "bitrix.tasks") == 0
+    assert count(db, "ops.reports") == 2  # declares no assignee column
+    assert count(db, "ops.incidents") == 1  # anonymise -> excluded
+    assert rows(db, "audit.events")[0]["data_classes_touched"] == "bitrix.tasks:1"
+
+
+def test_erase_requires_exactly_one_target_selector(tmp_path: Path):
+    db = make_erase_store(tmp_path)
+    with pytest.raises(SystemExit, match="exactly one of"):
+        erase.main(["--db", str(db), "--column", "id", "--value", "r1", *ERASE_ARGS])

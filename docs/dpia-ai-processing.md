@@ -47,7 +47,13 @@ owner is the responsible person (see §6).
 
 ## 4. Data subject rights
 
-- Erasure: `hard_delete_by_reference` within 30 days (see retention policy).
+- Erasure: `hard_delete_by_reference` within 30 days, performed and evidenced by
+  `scripts/memory_erase.py` (confirmation plus a second factor; `audit.approvals`
+  written before the delete, `audit.events` in the same transaction).
+  **Discovery limitation:** `memory/schema.yaml` declares no subject-reference
+  field in any namespace, so identifying every record referencing a subject is
+  an operator judgement, not a mechanical query. Open gate in
+  `docs/audit/CHECKLIST.md`.
 - Access: JSON export of all records referencing the subject.
 
 ## 5. Review triggers

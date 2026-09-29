@@ -134,6 +134,7 @@ section disagree, this section is current.
 | 6 | "`qodana.yaml` (`failThreshold: 0`)" | Removed entirely by PR #10 (cost decision). CodeQL remains, on demand. | `.github/workflows/codeql.yml` |
 | 6 | "Residual gaps: unpinned gitleaks `:latest` (M1), major-tag actions (M2)" | **Both closed.** gitleaks pinned to `v8.30.0`; all seven action references across the three workflows are SHA-pinned. | `.github/workflows/ci.yaml`, `codeql.yml`, `compliance-check.yml` |
 | 7 | "the daily purge job itself is not implemented (M5)" | `scripts/retention_purge.py` exists and now **fails closed**: the deletion and its `audit.events` evidence row commit in one transaction, so a store without the audit table aborts with nothing deleted. Scheduling it remains an open operator gate. | `scripts/retention_purge.py`; `tests/unit/test_memory_tooling.py` |
+| 7 | data-subject erasure declared as `hard_delete_by_reference` with nothing able to perform it | `scripts/memory_erase.py` performs and evidences a targeted erasure under the `ad_hoc_or_dsr_deletion` class, failing closed without its audit tables. **Discovery remains manual** — no namespace declares a subject-reference field, so enumerating every record referencing a subject is an operator judgement. | `scripts/memory_erase.py`; `docs/audit/CHECKLIST.md` |
 
 ### Key-path mapping for the `agent-policy.yaml` citations
 
@@ -179,3 +180,7 @@ requires new documents to avoid by preferring key paths.
   closed.
 - **Hooks are executable but not installed.** No clone installs them by default,
   so §1's pre-commit row is "available and verified", not "enforced".
+- **Art. 17 erasure discovery is manual.** `scripts/memory_erase.py` can perform
+  and evidence a targeted erasure, but `memory/schema.yaml` declares no
+  subject-reference field, so `hard_delete_by_reference` cannot be resolved
+  mechanically.

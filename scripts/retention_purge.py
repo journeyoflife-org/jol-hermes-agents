@@ -20,9 +20,10 @@ evidence commit in one transaction and the job **fails closed**: if the
 deleted. A deletion that outruns its own audit trail is a worse failure than a
 purge that does not run.
 
-Ad-hoc and data-subject-request deletions are NOT implemented here. Any future
-implementation must honour the ``ad_hoc_or_dsr_deletion`` class: confirmation
-plus a second factor, recorded in ``audit.approvals`` before execution.
+Ad-hoc and data-subject-request deletions are a different deletion class and are
+NOT this job's business: see ``scripts/memory_erase.py``, which implements
+``ad_hoc_or_dsr_deletion`` — confirmation plus a second factor, recorded in
+``audit.approvals`` before execution.
 
 Usage:
     python scripts/retention_purge.py [--db PATH] [--dry-run] [--run-id ID]

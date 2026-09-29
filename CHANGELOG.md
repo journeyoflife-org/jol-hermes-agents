@@ -49,6 +49,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   means, what counts as a `second_factor` (and why two LLM agents are one
   factor, not two), and the two deletion classes — scheduled retention purge
   versus ad-hoc/DSR deletion.
+- `scripts/memory_erase.py` — targeted deletion from the memory store, closing
+  the gap where `scripts/retention_purge.py` could delete only by age across
+  every `hard_delete` namespace and so could not remove one specific bad write.
+  Implements the `ad_hoc_or_dsr_deletion` class from `control_definitions`:
+  requires `--second-factor` drawn from
+  `control_definitions.second_factor.allowed_methods` plus `--approved-by`,
+  writes the `audit.approvals` row **before** the delete and the `audit.events`
+  row in the same transaction, and fails closed — rolled back, nothing deleted —
+  if either audit table is missing. Refuses `audit.*` (accountability evidence),
+  `purge_method: anonymise` namespaces (runtime-owned) and any column not
+  declared in `memory/schema.yaml`, so the predicate can be aimed neither at
+  evidence nor at an unvalidated identifier. An unmatched predicate still
+  records both rows and warns, so a data-subject request is provably actioned
+  even when nothing is found. 12 unit tests and 45 end-to-end CLI assertions.
 
 ### Changed
 - All GitHub Actions workflows (`ci.yaml`, `codeql.yml`, `compliance-check.yml`)
@@ -137,22 +151,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ops.cleanup`) or 730 (`audit.*`), and the two `anonymise` namespaces
   (`ops.incidents`, `compliance.findings`) are skipped outright. Running it
   during an incident reports success while deleting nothing relevant. A new
-  "Targeted deletion of specific rows" section gives the manual procedure with
-  its required controls: confirmation plus second factor, the `audit.approvals`
-  row written before the delete, a verified backup first, and the `audit.events`
-  evidence row in the same transaction. Also adds the memory-store
+  "Targeted deletion of specific rows" section documents
+  `scripts/memory_erase.py`, which now performs that deletion under the controls
+  the `ad_hoc_or_dsr_deletion` class requires. Also adds the memory-store
   initialisation prerequisite (the purge fails closed without `audit.events`),
   cross-references `REVIEW_POLICY.md` in the deploy steps, and names the audit
   namespaces in the prompt-injection evidence step.
-- Two declared controls with no implementation are now recorded as open gates in
-  `docs/audit/CHECKLIST.md`: targeted row deletion, and GDPR Art. 17 erasure —
-  `data_subject_rights.erasure.method: hard_delete_by_reference` within 30 days,
-  which nothing implements. The only automated check
-  (`tests/test_memory_schema.py`) asserts the deadline is declared, not that
-  erasure can be performed.
+- Of the two declared-but-unimplemented controls found while writing the
+  runbook, targeted row deletion is now **closed** by `scripts/memory_erase.py`.
+  GDPR Art. 17 erasure is only **narrowed**: the tool can perform and evidence an
+  erasure, but `memory/schema.yaml` declares no subject-reference field in any
+  namespace, so `hard_delete_by_reference` still cannot be resolved mechanically
+  and enumerating every record referencing a subject remains an operator
+  judgement. That half stays an open gate rather than being marked done.
 - `docs/audit/CHECKLIST.md` gate count corrected from "39 passed · 10 open" to
-  the mechanically verified **41 · 13**; round 4 had added gates without
-  recounting.
+  the mechanically verified **42 · 12**; round 4 had added gates without
+  recounting, and this batch closes one and opens none.
 - Residual CI mitigation claims corrected in `docs/threat-model.md` (two rows),
   `docs/dpia-ai-processing.md` and `docs/audit/DEPLOYMENT_GUIDE.md`: each named
   CI secret scanning or "CI parity" as a control without noting it runs on

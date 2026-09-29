@@ -52,43 +52,60 @@ the repo.
 
 - Config/skill: revert the offending commit, redeploy (artefacts are pure
   files — rollback is a git revert).
-- Bad memory writes: **`scripts/retention_purge.py` cannot remove them.** It has
-  no namespace or row selector, and every delete is bounded by
-  `created_at < now - retention_days`, so a recent bad write survives — 30 days
-  in `bitrix.*`, 90 in `ops.reports` / `ops.cleanup`, 730 in `audit.*`. The two
-  `anonymise` namespaces (`ops.incidents`, `compliance.findings`) are skipped
-  outright. Running it during an incident reports success and deletes nothing
-  relevant. Use "Targeted deletion" below.
+- Bad memory writes: use `scripts/memory_erase.py` — see "Targeted deletion"
+  below. `scripts/retention_purge.py` cannot remove them: it has no namespace or
+  row selector and every delete is bounded by
+  `created_at < now - retention_days`, so a recent bad write survives 30 days
+  (`bitrix.*`), 90 (`ops.reports` / `ops.cleanup`) or 730 (`audit.*`), and the
+  two `anonymise` namespaces are skipped outright.
 
 ## Targeted deletion of specific rows
 
-**Gap — no tool exists.** `scripts/retention_purge.py` implements only the
-scheduled retention purge
-(`control_definitions.deletion_classes.scheduled_retention_purge`). Incident
-cleanup and data-subject erasure are `ad_hoc_or_dsr_deletion`, which requires
-confirmation **plus** a second factor and records in both `audit.approvals` and
-`audit.events`.
+`scripts/memory_erase.py` deletes by operator-specified predicate and implements
+the `ad_hoc_or_dsr_deletion` class from
+`control_definitions.deletion_classes`: confirmation **plus** a second factor,
+with the `audit.approvals` row written before the delete and the `audit.events`
+row written in the same transaction. It fails closed — rolled back, nothing
+deleted — if either audit table is missing.
 
-Until a tool exists the procedure is manual. Do not skip a step:
+Always dry-run first; its output is the `dry_run_reviewed` second-factor input:
 
-1. Obtain confirmation and a second factor from
-   `control_definitions.second_factor.allowed_methods`, and write the
-   `audit.approvals` row **before** deleting anything.
-2. Back up: `python scripts/backup_memory.py` (online sqlite backup verified
-   with `PRAGMA integrity_check`; defaults to `runtime/backups/`).
-3. Identify exact rows: `SELECT rowid, created_at FROM <namespace> WHERE ...`.
-   Never delete a namespace wholesale — `audit.*` is accountability evidence,
-   and destroying it removes the record of the deletion itself.
-4. Delete inside one transaction that also inserts the `audit.events` row, so
-   evidence exists if and only if the deletion does — the same invariant
-   `retention_purge.py` enforces.
-5. Verify the affected row count and record the outcome in the incident record.
+```bash
+python scripts/memory_erase.py --namespace ops.reports \
+    --column id --value report-123 --dry-run
 
-`memory/retention-policy.yaml` declares erasure as `hard_delete_by_reference`
-within 30 days (GDPR Art. 17). **Nothing implements deletion by reference** —
-the only automated check (`tests/test_memory_schema.py`) asserts the deadline is
-declared, not that erasure can actually be performed. Both gaps are recorded in
-`docs/audit/CHECKLIST.md`.
+python scripts/backup_memory.py      # verified copy before any deletion
+
+python scripts/memory_erase.py --namespace ops.reports \
+    --column id --value report-123 \
+    --second-factor out_of_band --approved-by operator-1
+```
+
+`--second-factor` must be one of
+`control_definitions.second_factor.allowed_methods`; `--approved-by` is a
+pseudonymous principal, never a raw chat ID. `--all-namespaces` applies one
+predicate to every erasable namespace declaring that column — dry-run it first,
+since it widens the blast radius.
+
+The tool **refuses**, by design:
+
+- `audit.*` — accountability evidence; deleting it destroys the record of the
+  deletion itself. A genuine need there is an incident, not an erasure.
+- `purge_method: anonymise` namespaces (`ops.incidents`,
+  `compliance.findings`) — anonymisation is runtime-owned, and a hard delete
+  here would contradict `memory/retention-policy.yaml`.
+- Any column not declared in `memory/schema.yaml`.
+
+If the predicate matches nothing the run still exits 0, records both audit rows
+and prints a warning. That is deliberate: a data-subject request must be
+provably actioned even when no record is found.
+
+**GDPR Art. 17 limitation.** `memory/retention-policy.yaml` declares erasure as
+`hard_delete_by_reference`, but `memory/schema.yaml` declares no
+subject-reference field in any namespace, so "all records referencing the
+subject" is **not mechanically discoverable**. The tool deletes exactly what it
+is told to; identifying the referencing rows remains an operator judgement. That
+part of the erasure gate stays open in `docs/audit/CHECKLIST.md`.
 
 ## Suspected prompt injection
 
