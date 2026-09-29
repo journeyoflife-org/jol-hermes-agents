@@ -41,7 +41,7 @@ cd jol-hermes-agents
 make setup        # creates .venv, installs .[dev]
 make validate     # config/, skills/, memory schema
 make test         # 41 tests (verified 2026-09-29)
-bash scripts/local-validate.sh   # validate + lint + tests, CI parity
+bash scripts/local-validate.sh   # the canonical gate: validate + lint + secret scan + tests
 ```
 
 Copy and fill the env template (never committed — `.gitignore:14-18`):

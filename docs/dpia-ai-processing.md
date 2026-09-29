@@ -41,7 +41,7 @@ owner is the responsible person (see §6).
 | Over-retention | low | medium | retention rules enforced in tests + daily purge job |
 | Unauthorised access to memory store | low | medium | local store, host-level ACL, kill switch runbook |
 | Prompt injection leading to data disclosure | medium | high | gateway ACL, confirmation gates, redaction, pre-send checklist |
-| Secret disclosure | low | high | env-only secrets, redaction, CI secret scan |
+| Secret disclosure | low | high | env-only secrets, redaction, secret scan in `scripts/local-validate.sh` before merge; CI gitleaks runs on demand only (not automatic since 2026-09-29) |
 | Audit trail becomes a new personal-data store | medium | medium | `principal_ref` pseudonymised; metadata-only fields; 730-day bound; `hard_delete`, which is mechanically executable (`anonymise` namespaces are skipped by `scripts/retention_purge.py` as runtime-owned) |
 | Declared control with no evidence — unauditable | medium | high | `control_definitions` in `config/agent-policy.yaml` names every control; gated actions write `audit.approvals` before execution |
 

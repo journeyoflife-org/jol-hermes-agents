@@ -117,3 +117,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a push or a PR any more. Each claim is restated as what actually executes:
   the local `scripts/local-validate.sh` gate, with the workflows available on
   demand via `gh workflow run <name>`.
+- `docs/audit/SECURITY_POSTURE.md` amended rather than rewritten. It is a dated
+  snapshot of commit `dc79827` (2026-08-13), and every claim in §1–§8 was
+  re-verified against that commit and found **accurate when written**: the
+  workflows then carried `push` and `pull_request` triggers, `Dockerfile` and
+  `docker-compose.yml` did not exist, `qodana.yaml` and `.github/CODEOWNERS`
+  did, and all nine `config/agent-policy.yaml:<line>` citations resolved to the
+  content quoted. The body is preserved byte-identical (verified: 77 insertions,
+  0 deletions) and a new §9 records what has since changed, maps all nine
+  citations to stable key paths, and states which five drifted when
+  `control_definitions` was inserted at line 73. One row is flagged as having
+  overstated its status at the time — "Pre-commit secret scan: enforced" while
+  `pre-commit` was absent from the dev extras.
+- `docs/runbooks/operating-hermes.md`: two documented procedures could not be
+  performed as written. "Bad memory writes: purge via retention tooling" is
+  impossible — `scripts/retention_purge.py` exposes only `--db`, `--dry-run` and
+  `--run-id`, and every delete is bounded by `created_at < now - retention_days`,
+  so a recent bad write survives 30 days (`bitrix.*`), 90 (`ops.reports`,
+  `ops.cleanup`) or 730 (`audit.*`), and the two `anonymise` namespaces
+  (`ops.incidents`, `compliance.findings`) are skipped outright. Running it
+  during an incident reports success while deleting nothing relevant. A new
+  "Targeted deletion of specific rows" section gives the manual procedure with
+  its required controls: confirmation plus second factor, the `audit.approvals`
+  row written before the delete, a verified backup first, and the `audit.events`
+  evidence row in the same transaction. Also adds the memory-store
+  initialisation prerequisite (the purge fails closed without `audit.events`),
+  cross-references `REVIEW_POLICY.md` in the deploy steps, and names the audit
+  namespaces in the prompt-injection evidence step.
+- Two declared controls with no implementation are now recorded as open gates in
+  `docs/audit/CHECKLIST.md`: targeted row deletion, and GDPR Art. 17 erasure —
+  `data_subject_rights.erasure.method: hard_delete_by_reference` within 30 days,
+  which nothing implements. The only automated check
+  (`tests/test_memory_schema.py`) asserts the deadline is declared, not that
+  erasure can be performed.
+- `docs/audit/CHECKLIST.md` gate count corrected from "39 passed · 10 open" to
+  the mechanically verified **41 · 13**; round 4 had added gates without
+  recounting.
+- Residual CI mitigation claims corrected in `docs/threat-model.md` (two rows),
+  `docs/dpia-ai-processing.md` and `docs/audit/DEPLOYMENT_GUIDE.md`: each named
+  CI secret scanning or "CI parity" as a control without noting it runs on
+  demand only. Missed by the previous sweep because its pattern matched
+  explicit "every push" phrasing rather than mitigation lists.
+- `docs/capability-review-prompt.md` §11 gains three acceptance criteria so this
+  stops recurring: find and update every document asserting a changed control;
+  record declared-but-unimplemented controls as gaps, never as satisfied
+  controls; never rewrite a dated audit snapshot.
