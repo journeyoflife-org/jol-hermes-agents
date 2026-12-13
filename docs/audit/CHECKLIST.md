@@ -86,13 +86,18 @@ runtime (future runtime repo, not yet created; C1 resolved 2026-09-19). Findings
 - [x] Purge writes accountability evidence (2026-09-29): every mutating run appends an `audit.events` row **in the same transaction**, and the job fails closed — nothing deleted — when that table is absent
 - [ ] **Deploy prerequisite:** the memory store must contain one table per `memory/schema.yaml` namespace, including `audit.events` and `audit.approvals`, otherwise the scheduled purge aborts by design
 - [ ] Purge job scheduled (host cron, `daily` per policy) + monitored
+- [x] **Targeted row deletion** (2026-09-29): `scripts/memory_erase.py` deletes by operator-specified predicate under the `ad_hoc_or_dsr_deletion` class — confirmation plus a second factor validated against `control_definitions`, `audit.approvals` written before the delete, `audit.events` in the same transaction, and it fails closed (rolled back, nothing deleted) if either audit table is missing. Refuses `audit.*` and `anonymise` namespaces and any undeclared column by design. Verified: 12 unit tests plus 45 end-to-end CLI assertions through the real subprocess exit codes
+- [ ] **GDPR Art. 17 erasure — discovery half still open** (2026-09-29): `scripts/memory_erase.py` can now perform and evidence an erasure, but `memory/schema.yaml` declares no subject-reference field in any namespace, so `data_subject_rights.erasure.method: hard_delete_by_reference` cannot be resolved mechanically — enumerating every record referencing a subject remains an operator judgement. Close by declaring a subject-reference field per namespace, or by recording discovery as a runtime concern
 - [x] Backup of memory store (`scripts/backup_memory.py`); `skills/` snapshot = git tag/commit (M8)
 - [ ] Restore drill scheduled per `skills/infrastructure/backup-verify.md`
 
 ## Release decision
 
-- **Gate count (post-remediation round 3, 2026-09-29)**: 39 passed · 10 open ·
-  9 deferred to the future runtime repo
+- **Gate count (post-remediation round 4, 2026-09-29)**: 42 passed · 12 open ·
+  9 deferred to the future runtime repo. Counts verified mechanically with
+  `grep -c '^- \[x\]'` and `grep -c '^- \[ \]'` against this file. The line
+  previously read 39/10 and understated both, because round 4 added gates
+  without recounting; it is corrected here rather than left to drift further.
 - **Verdict**: CONDITIONAL GO as declarative definition repo. C1 resolved
   2026-09-19: `jol-hermes-agents` is definition-only; runtime readiness gate
   moves to future runtime repo. No runtime repo exists in the fleet today.

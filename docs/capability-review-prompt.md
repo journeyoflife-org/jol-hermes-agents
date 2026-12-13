@@ -39,7 +39,7 @@ single person can carry, reversibility.
 | `docs/threat-model.md` | Trust boundaries B1–B5 and explicitly accepted risks. |
 | `REVIEW_POLICY.md` | Solo-operator compensating controls. |
 | `.sops.yaml` | Repository-level segregation rules (cross-tree sharing = incident). |
-| `main.py:104-121, 200-237` | What CI actually enforces. |
+| `main.py` — `check_provider_models`, `validate_config`, `validate_skills`, `validate_memory` (lines 104-121, 124-140, 200-237) | What the validator enforces. It is the canonical gate locally; CI runs it on demand only. |
 
 If you did not read a file, do not cite it.
 
@@ -267,3 +267,17 @@ Produce exactly these sections. No preamble.
 - [ ] No fabricated compliance artefacts.
 - [ ] Operator load is stated: what the single owner must run, review and
       approve per week.
+- [ ] Every document asserting the control being changed was found and updated
+      in the same change, or recorded as known drift. Search the control's name
+      across `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `docs/` and
+      `docs/runbooks/`. This repository has three times landed a control change
+      without updating the documents that described it, and each time the stale
+      text asserted a control that no longer operated.
+- [ ] Where a control is declared but nothing implements it, the document says
+      so and `docs/audit/CHECKLIST.md` carries an open gate for it. A declared
+      control with no implementation is recorded as a gap — never as a
+      satisfied control.
+- [ ] Dated audit snapshots (`docs/audit/AUDIT_REPORT.md`, and
+      `docs/audit/SECURITY_POSTURE.md` §1–§8) are never rewritten. Corrections
+      go in a dated amendment section that states what changed and cites
+      current evidence, leaving the original record byte-identical.

@@ -125,10 +125,15 @@ def test_validate_env_contract_passes_on_the_current_repo():
 
 def _self_hosted(**over):
     prov = {
-        "name": "sh", "kind": "self-hosted", "model": "qwen3-32b-q8_0",
-        "context_length": 32768, "base_url": "https://llm.jol.internal:8443/v1",
-        "api_key_env": "K", "tls_client_cert_env": "C",
-        "tls_client_key_env": "CK", "tls_ca_cert_env": "CA",
+        "name": "sh",
+        "kind": "self-hosted",
+        "model": "qwen3-32b-q8_0",
+        "context_length": 32768,
+        "base_url": "https://llm.jol.internal:8443/v1",
+        "api_key_env": "K",
+        "tls_client_cert_env": "C",
+        "tls_client_key_env": "CK",
+        "tls_ca_cert_env": "CA",
     }
     prov.update(over)
     return {"providers": [prov]}
@@ -176,10 +181,14 @@ def test_current_routing_declares_a_valid_self_hosted_provider():
 
 
 def _rt(chains, *, providers=None, blocked=("credentials", "payment_data"), default_chain=None):
-    providers = providers if providers is not None else [
-        {"name": "saas_p", "kind": "saas"},
-        {"name": "sh", "kind": "self-hosted"},
-    ]
+    providers = (
+        providers
+        if providers is not None
+        else [
+            {"name": "saas_p", "kind": "saas"},
+            {"name": "sh", "kind": "self-hosted"},
+        ]
+    )
     rb = {"chains": chains, "blocked_data_classes": list(blocked)}
     if default_chain is not None:
         rb["default_chain"] = default_chain
@@ -189,8 +198,9 @@ def _rt(chains, *, providers=None, blocked=("credentials", "payment_data"), defa
 def test_routing_sensitive_must_be_self_hosted():
     ok = _rt([{"name": "sensitive", "data_classes": ["personal_data"], "providers": ["sh"]}])
     assert main.check_routing_policy(ok) == []
-    bad = _rt([{"name": "sensitive", "data_classes": ["special_category"],
-               "providers": ["saas_p"]}])
+    bad = _rt(
+        [{"name": "sensitive", "data_classes": ["special_category"], "providers": ["saas_p"]}]
+    )
     errors = main.check_routing_policy(bad)
     assert any("fail-closed" in e for e in errors)
 
@@ -203,25 +213,28 @@ def test_routing_rejects_undeclared_provider_and_unknown_class():
 
 
 def test_routing_rejects_ambiguous_and_blocked_classes():
-    amb = _rt([
-        {"name": "a", "data_classes": ["operational_telemetry"], "providers": ["saas_p"]},
-        {"name": "b", "data_classes": ["operational_telemetry"], "providers": ["sh"]},
-    ])
+    amb = _rt(
+        [
+            {"name": "a", "data_classes": ["operational_telemetry"], "providers": ["saas_p"]},
+            {"name": "b", "data_classes": ["operational_telemetry"], "providers": ["sh"]},
+        ]
+    )
     assert any("ambiguous" in e for e in main.check_routing_policy(amb))
     blocked = _rt([{"name": "x", "data_classes": ["credentials"], "providers": ["sh"]}])
     assert any("blocked data class" in e for e in main.check_routing_policy(blocked))
 
 
 def test_routing_default_chain_must_exist():
-    rt = _rt([{"name": "standard", "data_classes": ["operational_telemetry"],
-              "providers": ["saas_p"]}], default_chain="nonexistent")
+    rt = _rt(
+        [{"name": "standard", "data_classes": ["operational_telemetry"], "providers": ["saas_p"]}],
+        default_chain="nonexistent",
+    )
     assert any("not a declared chain" in e for e in main.check_routing_policy(rt))
 
 
 def test_routing_legacy_failover_shape_is_exempt():
     # A routing block with no `chains` (legacy failover) yields no data-class errors.
-    legacy = {"providers": [{"name": "p", "kind": "saas"}],
-              "routing": {"strategy": "failover"}}
+    legacy = {"providers": [{"name": "p", "kind": "saas"}], "routing": {"strategy": "failover"}}
     assert main.check_routing_policy(legacy) == []
 
 

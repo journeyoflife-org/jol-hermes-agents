@@ -19,9 +19,9 @@ provider, or policy change.
 |---|---|---|---|
 | Prompt injection via Telegram message | B1 | agent executes attacker intent | gateway ACL (deny-by-default), risk gate + mandatory confirmation for mutating actions, skills constrain allowed steps |
 | Data exfil via LLM provider | B2 | PII/secrets leave EU or leak | EU-only chain, `blocked_data_classes`, PII/secret stripping before provider calls, DPAs |
-| Secret leakage in replies/logs | B1–B4 | credential disclosure | redaction patterns in gateway config, `redact_pii`, metadata-only audit logging, CI secret scan |
+| Secret leakage in replies/logs | B1–B4 | credential disclosure | redaction patterns in gateway config, `redact_pii`, metadata-only audit logging, secret scan in `scripts/local-validate.sh` (CI gitleaks on demand, not automatic) |
 | Abuse of infra access | B3 | destruction/data loss | read-only default, confirmation for mutations, defined second factor for deletion (`control_definitions.second_factor`), disk-cleanup allowlist |
-| Supply chain via repo | B5 | malicious skill/config merged | CODEOWNERS review for config/memory/policy, CI validation + secret scan + CodeQL |
+| Supply chain via repo | B5 | malicious skill/config merged | CODEOWNERS review for config/memory/policy, `scripts/local-validate.sh` (validation + secret scan) before merge, gitleaks and CodeQL available in CI on demand |
 | Bitrix24 spam/abuse | B4 | noise, task spam | rate limits, idempotency check, metadata-only memory |
 | Memory over-retention | internal | GDPR violation | retention-policy coverage enforced by tests, daily purge job |
 | Deletion without an evidence trail | internal | destructive action unattributable; Art. 5(2) accountability fails | purge job fails closed when `audit.events` is absent; deletion and evidence row commit in one transaction; `control_definitions.deletion_classes` separates the pre-approved scheduled purge from ad-hoc/DSR deletion |
