@@ -130,8 +130,7 @@ def check_provider_models(routing: dict) -> list[str]:
                 f"model-routing.yaml: provider '{name}' model '{model}' is an "
                 f"unpinned mutable alias; pin a versioned model identifier"
             )
-        floor = (SELF_HOSTED_MIN_CONTEXT_LENGTH if kind == "self-hosted"
-                 else MIN_CONTEXT_LENGTH)
+        floor = SELF_HOSTED_MIN_CONTEXT_LENGTH if kind == "self-hosted" else MIN_CONTEXT_LENGTH
         context = provider.get("context_length")
         if not isinstance(context, int) or context < floor:
             errors.append(
@@ -161,8 +160,12 @@ def check_provider_transport(routing: dict) -> list[str]:
                 f"model-routing.yaml: self-hosted provider '{name}' must declare an "
                 f"https base_url (mTLS endpoint)"
             )
-        for field in ("api_key_env", "tls_client_cert_env",
-                      "tls_client_key_env", "tls_ca_cert_env"):
+        for field in (
+            "api_key_env",
+            "tls_client_cert_env",
+            "tls_client_key_env",
+            "tls_ca_cert_env",
+        ):
             if not str(provider.get(field, "")).strip():
                 errors.append(
                     f"model-routing.yaml: self-hosted provider '{name}' must set "
@@ -230,9 +233,7 @@ def check_routing_policy(routing: dict) -> list[str]:
                         )
     dflt = routing_block.get("default_chain")
     if dflt is not None and dflt not in chain_names:
-        errors.append(
-            f"model-routing.yaml: routing.default_chain '{dflt}' is not a declared chain"
-        )
+        errors.append(f"model-routing.yaml: routing.default_chain '{dflt}' is not a declared chain")
     return errors
 
 
