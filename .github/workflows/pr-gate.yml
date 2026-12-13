@@ -4,9 +4,12 @@ name: PR gate (quick)
 # Runs the minutes-cheap checks on every PR to main so a regression cannot
 # reach main silently. The heavy suites (CodeQL, Docker-based gitleaks, full
 # compliance) stay manual in ci.yaml / codeql.yml / compliance-check.yml to
-# respect the Actions-minute budget. Pair with:
-#   gh api -X PUT repos/:owner/:repo/branches/main/protection/required_status_checks \
-#     -f strict=true -f 'contexts[]=quick'   (admin-only, separate confirmation)
+# respect the Actions-minute budget. This check is enforced as a required status
+# check on the `protect-main` ruleset (id 23356368), NOT classic branch protection
+# (that endpoint 404s): update via
+#   gh api -X PUT repos/:owner/:repo/rulesets/23356368 --input <ruleset.json>
+#   # rules += {type: required_status_checks, parameters:
+#   #   {strict_required_status_checks_policy: true, required_status_checks:[{context: quick}]}}
 
 on:
   pull_request:
@@ -37,6 +40,11 @@ jobs:
 
       - name: Ruff
         run: python -m ruff check .
+
+      - name: Ruff format check
+        # Guards against format drift reaching main: merged PRs #14/#16 slipped
+        # through because only `ruff check` was gated, never `ruff format --check`.
+        run: python -m ruff format --check .
 
       - name: Test suite
         run: python -m pytest -q
