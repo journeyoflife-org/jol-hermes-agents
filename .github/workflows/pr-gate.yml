@@ -1,0 +1,42 @@
+name: PR gate (quick)
+
+# Minimal automated merge gate (audit finding C1, 2026-12-13).
+# Runs the minutes-cheap checks on every PR to main so a regression cannot
+# reach main silently. The heavy suites (CodeQL, Docker-based gitleaks, full
+# compliance) stay manual in ci.yaml / codeql.yml / compliance-check.yml to
+# respect the Actions-minute budget. Pair with:
+#   gh api -X PUT repos/:owner/:repo/branches/main/protection/required_status_checks \
+#     -f strict=true -f 'contexts[]=quick'   (admin-only, separate confirmation)
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quick:
+    name: quick
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Validate config, skills, memory schema
+        run: python main.py validate
+
+      - name: Ruff
+        run: python -m ruff check .
+
+      - name: Test suite
+        run: python -m pytest -q
